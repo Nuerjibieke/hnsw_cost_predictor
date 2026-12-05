@@ -5,6 +5,9 @@ and is not included in this repository. Use its framework to load each
 retrieval task and encode its test queries and documents with the model
 revision listed in the vector lock used for the run.
 
+The bundled vector lock covers 11 datasets. For the full 13-dataset evaluation,
+also export QuoraRetrieval and HotpotQA and add their manifests to the lock.
+
 For a small example, export the test queries and documents from one retrieval
 dataset, such as NFCorpus, with one model revision. This is sufficient for data
 preparation, index construction, cost measurement, and feature extraction.

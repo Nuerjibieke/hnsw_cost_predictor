@@ -1,7 +1,73 @@
-cost_ratio,decisions,accuracy_percent,mean_regret
-"[1.00,1.02)",3821,49.62051818895577,1.0049986628350966
-"[1.02,1.05)",5483,61.517417472186764,1.013047840151237
-"[1.05,1.10)",6951,77.60034527406128,1.0159030394057518
-"[1.10,1.25)",8163,90.75094940585569,1.0124513472148249
-"[1.25,+inf)",1454,99.31224209078404,1.002075880146198
-Overall,25872,75.42903525046383,1.0118213474875812
+task,k,target_mean_recall_percent,cases,correct,accuracy_percent
+HNSW configuration selection,10,70,91,89,97.8021978021978
+HNSW configuration selection,20,70,91,89,97.8021978021978
+HNSW configuration selection,50,70,91,91,100.0
+HNSW configuration selection,100,70,91,91,100.0
+HNSW configuration selection,200,70,91,91,100.0
+HNSW configuration selection,500,70,91,91,100.0
+HNSW configuration selection,10,75,91,86,94.50549450549451
+HNSW configuration selection,20,75,91,89,97.8021978021978
+HNSW configuration selection,50,75,91,89,97.8021978021978
+HNSW configuration selection,100,75,91,91,100.0
+HNSW configuration selection,200,75,91,91,100.0
+HNSW configuration selection,500,75,91,91,100.0
+HNSW configuration selection,10,80,91,84,92.3076923076923
+HNSW configuration selection,20,80,91,86,94.50549450549451
+HNSW configuration selection,50,80,91,89,97.8021978021978
+HNSW configuration selection,100,80,91,89,97.8021978021978
+HNSW configuration selection,200,80,91,91,100.0
+HNSW configuration selection,500,80,91,91,100.0
+HNSW configuration selection,10,85,91,84,92.3076923076923
+HNSW configuration selection,20,85,91,84,92.3076923076923
+HNSW configuration selection,50,85,91,86,94.50549450549451
+HNSW configuration selection,100,85,91,88,96.7032967032967
+HNSW configuration selection,200,85,91,89,97.8021978021978
+HNSW configuration selection,500,85,91,89,97.8021978021978
+HNSW configuration selection,10,90,91,70,76.92307692307692
+HNSW configuration selection,20,90,91,84,92.3076923076923
+HNSW configuration selection,50,90,91,84,92.3076923076923
+HNSW configuration selection,100,90,91,86,94.50549450549451
+HNSW configuration selection,200,90,91,86,94.50549450549451
+HNSW configuration selection,500,90,91,87,95.6043956043956
+HNSW configuration selection,Overall,70,546,542,99.26739926739927
+HNSW configuration selection,Overall,75,546,537,98.35164835164835
+HNSW configuration selection,Overall,80,546,530,97.06959706959707
+HNSW configuration selection,Overall,85,546,520,95.23809523809524
+HNSW configuration selection,Overall,90,546,497,91.02564102564102
+Embedding model selection,10,70,273,242,88.64468864468864
+Embedding model selection,10,75,273,239,87.54578754578755
+Embedding model selection,10,80,273,233,85.34798534798534
+Embedding model selection,10,85,273,233,85.34798534798534
+Embedding model selection,10,90,273,215,78.75457875457876
+Embedding model selection,20,70,273,243,89.01098901098901
+Embedding model selection,20,75,273,243,89.01098901098901
+Embedding model selection,20,80,273,240,87.91208791208791
+Embedding model selection,20,85,273,234,85.71428571428571
+Embedding model selection,20,90,273,234,85.71428571428571
+Embedding model selection,50,70,273,249,91.20879120879121
+Embedding model selection,50,75,273,238,87.17948717948718
+Embedding model selection,50,80,273,238,87.17948717948718
+Embedding model selection,50,85,273,235,86.08058608058609
+Embedding model selection,50,90,273,230,84.24908424908425
+Embedding model selection,100,70,273,247,90.47619047619048
+Embedding model selection,100,75,273,247,90.47619047619048
+Embedding model selection,100,80,273,236,86.44688644688645
+Embedding model selection,100,85,273,234,85.71428571428571
+Embedding model selection,100,90,273,235,86.08058608058609
+Embedding model selection,200,70,273,240,87.91208791208791
+Embedding model selection,200,75,273,240,87.91208791208791
+Embedding model selection,200,80,273,240,87.91208791208791
+Embedding model selection,200,85,273,229,83.88278388278388
+Embedding model selection,200,90,273,226,82.78388278388279
+Embedding model selection,500,70,273,238,87.17948717948718
+Embedding model selection,500,75,273,238,87.17948717948718
+Embedding model selection,500,80,273,238,87.17948717948718
+Embedding model selection,500,85,273,227,83.15018315018315
+Embedding model selection,500,90,273,224,82.05128205128206
+Embedding model selection,Overall,70,1638,1459,89.07203907203908
+Embedding model selection,Overall,75,1638,1445,88.21733821733822
+Embedding model selection,Overall,80,1638,1425,86.99633699633699
+Embedding model selection,Overall,85,1638,1392,84.98168498168498
+Embedding model selection,Overall,90,1638,1364,83.27228327228327
+HNSW configuration selection,Overall,70-90,2730,2626,96.19047619047619
+Embedding model selection,Overall,70-90,8190,7085,86.5079365079365

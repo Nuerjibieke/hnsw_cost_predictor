@@ -1,6 +1,5 @@
 """Small numerical and model round-trip checks; no paper datasets required."""
 
-import importlib.util
 import os
 from pathlib import Path
 import tempfile
@@ -112,22 +111,6 @@ class CoreChecks(unittest.TestCase):
             np.testing.assert_array_equal(recall.predict(frame), RecallPredictor.load(Path(folder) / "recall").predict(frame))
         self.assertTrue((cost.predict(frame) >= 1).all())
         self.assertTrue(((recall.predict(frame) >= 0) & (recall.predict(frame) <= 1)).all())
-
-    def test_recall_constraint_selection(self):
-        path = Path(__file__).resolve().parents[1] / "experiments/model_selection.py"
-        spec = importlib.util.spec_from_file_location("selection", path)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        frame = pd.DataFrame(dict(model_slug=["a", "a", "b"], hnsw_M=[16] * 3,
-            hnsw_ef_construction=[80] * 3, ef_search=[16, 32, 32], k=[10] * 3,
-            distance_computations=[50, 100, 120], recall=[0.5, 0.9, 0.95],
-            pred_cost=[45, 90, 115], pred_recall=[0.9, 0.9, 0.95]))
-        # A correct model name alone is insufficient: its chosen setting fails.
-        self.assertFalse(module.decisions_from_predictions(frame, [0.8], True)[0]["correct"])
-        frame.loc[0, "pred_recall"] = 0.5
-        self.assertTrue(module.decisions_from_predictions(frame, [0.8], True)[0]["correct"])
-        frame["pred_recall"] = 0.1
-        self.assertFalse(module.decisions_from_predictions(frame, [0.8], True)[0]["correct"])
 
 
 if __name__ == "__main__":

@@ -35,8 +35,6 @@ from the paper results linked above.
   per-query FAISS distance counts and recall against exact neighbors.
 - [Evaluation](pipeline/05_train_and_evaluate/run_joint_holdout.py):
   joint dataset/model holdout and feature ablation.
-- [Downstream selection](experiments/model_selection.py): configuration or
-  embedding-model selection under a mean recall target.
 
 Settings: [HNSW grid](configs/hnsw_grid.json), [ablation plan](configs/ablation_plan.json),
 and [feature definitions](docs/FEATURE_DEFINITIONS.md).
