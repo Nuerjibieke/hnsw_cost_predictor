@@ -12,7 +12,7 @@ python baseline/compute_features.py
 python baseline/run.py
 ```
 
-Outputs are written under `example/output/baseline/`.
+Outputs are written under `artifacts/example/baseline/`.
 
 ## Run with exported vectors
 

@@ -1,4 +1,4 @@
-"""Compute the paper's 16 query-local descriptors from embeddings."""
+"""Compute GeoCost's 13 geometric descriptors from normalized embeddings."""
 
 from __future__ import annotations
 
@@ -24,25 +24,26 @@ PCTS = (0.001, 0.002, 0.005, 0.01, 0.02, 0.05)
 K_VALUES = (10, 20, 40)
 
 DISTANCE_GROWTH_FEATURES = [
-    "lid20",
     "adapt_lid_p005",
     "adapt_lid_p01",
     "adapt_lid_p02",
     "adapt_lid_p05",
     "adapt_lid_profile_mean",
     "adapt_lid_profile_max",
-    "adapt_lid_profile_slope",
-    "adapt_local_expansion_ratio_2r_p002",
-    "adapt_local_expansion_ratio_2r_p01",
-    "adapt_local_expansion_profile_mean",
 ]
 DISTANCE_SEPARABILITY_FEATURES = ["rc10", "dsp10"]
 ENTROPY_EFFECTIVE_RANK_FEATURES = ["qdir_erank_k10", "qdir_erank_k20", "qdir_erank_k40"]
+PRUNING_FEATURES = ["full_neighborhood_pruning_mean", "full_neighborhood_pruning_mean40"]
+CONTEXT_FEATURES = ["hnsw_ef_construction", "hnsw_M", "ef_search", "num_docs"]
 QUERY_FEATURES = (
     DISTANCE_GROWTH_FEATURES
     + DISTANCE_SEPARABILITY_FEATURES
     + ENTROPY_EFFECTIVE_RANK_FEATURES
+    + PRUNING_FEATURES
 )
+COST_FEATURES = CONTEXT_FEATURES[:3] + QUERY_FEATURES[:-2] + ["num_docs"] + PRUNING_FEATURES
+# Preserve the column order of the final recall model.
+RECALL_FEATURES = COST_FEATURES[:15] + ["k"] + PRUNING_FEATURES
 
 
 def choose_manifest(
@@ -188,7 +189,7 @@ def topk_offsets(distances: np.ndarray, k: int = TOP_K) -> np.ndarray:
 def cosine_distances(queries: np.ndarray, docs: np.ndarray) -> np.ndarray:
     """Return cosine distances for already normalized embeddings."""
     scores = np.clip(queries @ docs.T, -1.0, 1.0).astype(np.float32, copy=False)
-    return 1.0 - scores.astype(np.float64)
+    return np.maximum(1.0 - scores.astype(np.float64), EPS)
 
 
 def compute_distance_features(
@@ -212,34 +213,20 @@ def compute_distance_features(
         "dsp10": top10.mean(axis=1)
         * (inverse_mass - (1.0 / np.maximum(top10, EPS)).sum(axis=1))
         / num_docs,
-        "lid20": lid_mle(ordered[:, :19], ordered[:, 19]),
     }
     lids: list[np.ndarray] = []
-    expansions: list[np.ndarray] = []
     for percent in PCTS:
         name = pct_name(percent)
         rank = rank_for(num_docs, percent)
         radius = np.maximum(ordered[:, rank - 1], EPS)
         lid = lid_mle(ordered[:, : rank - 1], radius)
-        expansion = (distances <= (2.0 * radius)[:, None]).sum(axis=1) / max(rank, 1)
         output[f"adapt_lid_{name}"] = lid
-        output[f"adapt_local_expansion_ratio_2r_{name}"] = expansion
         lids.append(lid)
-        expansions.append(expansion)
 
     lid_profile = np.vstack(lids).T.astype(np.float64)
     lid_mean = np.nanmean(lid_profile, axis=1)
-    positions = np.arange(lid_profile.shape[1], dtype=np.float64)
-    centered = positions - positions.mean()
     output["adapt_lid_profile_mean"] = lid_mean
     output["adapt_lid_profile_max"] = np.nanmax(lid_profile, axis=1)
-    output["adapt_lid_profile_slope"] = np.nansum(
-        (lid_profile - lid_mean[:, None]) * centered[None, :], axis=1
-    ) / float((centered**2).sum())
-    output["adapt_local_expansion_profile_mean"] = np.nanmean(
-        np.vstack(expansions).T.astype(np.float64),
-        axis=1,
-    )
     names = DISTANCE_GROWTH_FEATURES + DISTANCE_SEPARABILITY_FEATURES
     return {name: output[name] for name in names}, top_offsets
 
@@ -273,13 +260,47 @@ def normalized_direction_effective_rank(
     return spectrum_effective_rank(centered / np.maximum(norms[:, None], 1e-12))
 
 
+def retained_neighbor_count(center_distances, pair_distances, cap: int = 64) -> int:
+    """Apply the strict HNSW pruning inequality, in stable distance order."""
+    center_distances = np.asarray(center_distances)
+    pair_distances = np.asarray(pair_distances)
+    if cap <= 0 or pair_distances.shape != (len(center_distances), len(center_distances)):
+        raise ValueError("invalid pruning distances or retention limit")
+    retained: list[int] = []
+    for candidate in np.argsort(center_distances, kind="stable"):
+        if not retained or np.all(pair_distances[candidate, retained] >= center_distances[candidate]):
+            retained.append(int(candidate))
+            if len(retained) == cap:
+                break
+    return len(retained)
+
+
+def pruning_counts(docs: np.ndarray, centers: np.ndarray, candidates: int = 160,
+                   cap: int = 64, block_size: int = 16) -> np.ndarray:
+    """Compute each center once, excluding itself from its candidate neighbors."""
+    if len(docs) <= candidates or candidates <= 0 or block_size <= 0:
+        raise ValueError("pruning requires more corpus vectors than candidates")
+    counts = np.empty(len(centers), dtype=np.int16)
+    for start in range(0, len(centers), block_size):
+        ids = centers[start:start + block_size]
+        scores = np.clip(docs[ids] @ docs.T, -1.0, 1.0)
+        distances = np.maximum(1.0 - scores.astype(np.float64), 1e-12)
+        distances[np.arange(len(ids)), ids] = np.inf
+        neighbors = topk_offsets(distances, candidates)
+        for offset, selected in enumerate(neighbors):
+            vectors = docs[selected]
+            between = np.maximum(1.0 - np.clip(vectors @ vectors.T, -1.0, 1.0), 1e-12)
+            counts[start + offset] = retained_neighbor_count(distances[offset, selected], between, cap)
+    return counts
+
+
 def compute_final_query_features(
     queries: np.ndarray,
     docs: np.ndarray,
     query_offsets: np.ndarray,
     query_block_size: int = 16,
 ) -> pd.DataFrame:
-    """Compute all 16 paper features for selected queries."""
+    """Compute all 13 paper features; cache pruning over unique top-40 centers."""
     query_offsets = np.asarray(query_offsets, dtype=np.int64)
     if queries.ndim != 2 or docs.ndim != 2 or queries.shape[1] != docs.shape[1]:
         raise ValueError("query and document vectors must have one common dimension")
@@ -303,6 +324,10 @@ def compute_final_query_features(
         top_offset_parts.append(top_offsets)
     features = pd.concat(feature_parts, ignore_index=True)
     top_offsets = np.vstack(top_offset_parts)
+    centers, inverse = np.unique(top_offsets, return_inverse=True)
+    counts = pruning_counts(docs, centers, block_size=query_block_size)[inverse].reshape(top_offsets.shape)
+    features[PRUNING_FEATURES[0]] = counts[:, :10].mean(axis=1)
+    features[PRUNING_FEATURES[1]] = counts.mean(axis=1)
 
     rank_rows: list[dict[str, float]] = []
     for row_index, query_offset in enumerate(query_offsets):

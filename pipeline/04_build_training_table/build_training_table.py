@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Join measured per-query HNSW costs with the canonical query features."""
+"""Join measured cost/recall labels with query geometry."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from hnsw_cost.vector_io import sha256_file
 
 SETTING_FEATURES = ["hnsw_ef_construction", "hnsw_M", "ef_search"]
 KEYS = ["dataset", "model_slug", "query_offset"]
-FULL_KEYS = [*KEYS, *SETTING_FEATURES]
+FULL_KEYS = [*KEYS, *SETTING_FEATURES, "k"]
 LABEL_COLUMNS = [
     "dataset",
     "model_slug",
@@ -25,6 +25,8 @@ LABEL_COLUMNS = [
     "distance_computations",
     "num_docs",
     "true_log_cost",
+    "k",
+    "recall",
 ]
 
 
@@ -101,6 +103,7 @@ def read_cost_labels(
             "query_id",
             *SETTING_FEATURES,
             "distance_computations",
+            "k", "recall",
         ]
         missing = [column for column in required if column not in frame]
         if missing:
@@ -134,13 +137,15 @@ def read_cost_labels(
     if duplicate_count:
         raise RuntimeError(f"duplicate measured label keys: {duplicate_count}")
     numeric = labels[
-        [*SETTING_FEATURES, "distance_computations", "num_docs", "true_log_cost"]
+        [*SETTING_FEATURES, "distance_computations", "num_docs", "true_log_cost", "k", "recall"]
     ]
     if (
         not np.isfinite(numeric.to_numpy(float)).all()
         or (labels["distance_computations"] <= 0).any()
     ):
         raise RuntimeError("measured labels contain invalid numeric values")
+    if ((labels.recall < 0) | (labels.recall > 1)).any() or (labels.ef_search < labels.k).any():
+        raise RuntimeError("invalid recall or efSearch < k")
     if labels.groupby(KEYS, observed=True).query_id.nunique().max() != 1:
         raise RuntimeError("query identifiers vary across HNSW settings")
     for (dataset, model_slug), locked in locked_pairs.items():

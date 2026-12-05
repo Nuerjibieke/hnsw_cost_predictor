@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure per-query HNSW distance computations for the fixed search grid."""
+"""Measure per-query distance computations and exact-ID recall."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from typing import Any
 import numpy as np
 
 from hnsw_cost.vector_io import l2_normalize, load_vectors_and_rows, sha256_file
+from hnsw_cost.grid import build_pairs, valid_searches
 
 
 @dataclass(frozen=True)
@@ -154,7 +155,7 @@ def record_id(rows: list[dict[str, Any]], offset: int) -> str:
 def measure_attempt(
     attempt_data: dict[str, Any],
     output_root: str,
-    ef_values: list[int],
+    search_settings: list[tuple[int, int]],
     faiss_threads: int,
 ) -> dict[str, Any]:
     """Measure every query and efSearch value for one saved index."""
@@ -163,7 +164,8 @@ def measure_attempt(
     curves_path = target / "query_curve.jsonl.gz"
     meta_path = target / "meta.json"
     done_path = target / "_SUCCESS"
-    expected_rows = attempt.num_queries * len(ef_values)
+    expected_rows = attempt.num_queries * len(search_settings)
+    ef_values = sorted({ef for _, ef in search_settings})
     grid_text = ",".join(map(str, ef_values))
     if sha256_file(attempt.index_path) != attempt.index_sha256:
         raise RuntimeError(f"index hash mismatch for {attempt.summary_path}")
@@ -179,6 +181,14 @@ def measure_attempt(
     index = faiss.read_index(str(attempt.index_path))
     if index.ntotal != attempt.num_docs or index.d != attempt.embedding_dim:
         raise RuntimeError(f"index shape mismatch for {attempt.summary_path}")
+    max_k = max(k for k, _ in search_settings)
+    if max_k > index.ntotal:
+        raise ValueError("retrieval depth exceeds corpus size")
+    # IndexHNSWFlat already contains a flat vector store. Exact search on that
+    # store produces ID ground truth without allocating another corpus copy.
+    exact = np.empty((len(queries), max_k), dtype=np.int64)
+    for start in range(0, len(queries), 32):
+        exact[start:start + 32] = index.storage.search(queries[start:start + 32], max_k)[1]
 
     target.mkdir(parents=True, exist_ok=True)
     done_path.unlink(missing_ok=True)
@@ -191,14 +201,14 @@ def measure_attempt(
             filename="", mode="wb", fileobj=raw_handle, mtime=0
         ) as compressed_handle:
             with io.TextIOWrapper(compressed_handle, encoding="utf-8") as handle:
-                for ef_search in ef_values:
+                for k, ef_search in search_settings:
                     index.hnsw.efSearch = ef_search
                     for offset in range(len(queries)):
                         query = np.ascontiguousarray(
                             queries[offset : offset + 1], dtype=np.float32
                         )
                         faiss.cvar.hnsw_stats.reset()
-                        index.search(query, attempt.k)
+                        _, found = index.search(query, k)
                         distance_computations = int(faiss.cvar.hnsw_stats.ndis)
                         if distance_computations <= 0:
                             raise RuntimeError(
@@ -210,6 +220,8 @@ def measure_attempt(
                             "M": attempt.m_value,
                             "efConstruction": attempt.ef_construction,
                             "efSearch": ef_search,
+                            "k": k,
+                            "recall": len(set(found[0][found[0] >= 0]) & set(exact[offset, :k])) / k,
                             "distance_computations": distance_computations,
                         }
                         handle.write(
@@ -236,6 +248,7 @@ def measure_attempt(
         "num_docs": attempt.num_docs,
         "num_queries": attempt.num_queries,
         "efSearch_grid": grid_text,
+        "search_settings": search_settings,
         "curve_rows": row_count,
         "manifest_sha256": attempt.manifest_sha256,
         "index_sha256": attempt.index_sha256,
@@ -256,11 +269,8 @@ def main() -> None:
     args = parse_args()
     grid = load_json(args.grid)
     ef_values = sorted({int(value) for value in grid["ef_search_values"]})
-    build_grid = {
-        (int(ef_construction), int(m_value))
-        for ef_construction in grid["ef_construction_values"]
-        for m_value in grid["M_values"]
-    }
+    build_grid = set(build_pairs(grid))
+    search_settings = valid_searches(grid)
     metric = "ip" if grid["metric"] == "inner_product" else str(grid["metric"])
     if (
         not ef_values
@@ -298,7 +308,7 @@ def main() -> None:
             result = measure_attempt(
                 asdict(attempt),
                 str(args.output_root),
-                ef_values,
+                search_settings,
                 args.faiss_threads,
             )
             rows += int(result["curve_rows"])
@@ -313,7 +323,7 @@ def main() -> None:
                     measure_attempt,
                     asdict(attempt),
                     str(args.output_root),
-                    ef_values,
+                    search_settings,
                     args.faiss_threads,
                 ): attempt
                 for attempt in attempts

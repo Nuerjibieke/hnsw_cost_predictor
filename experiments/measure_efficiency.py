@@ -21,7 +21,9 @@ import numpy as np
 import pandas as pd
 
 from hnsw_cost.features import compute_final_query_features, load_embeddings
-from hnsw_cost.model import build_lgbm, joint_holdout_masks
+from hnsw_cost.model import joint_holdout_masks
+from hnsw_cost.predictors import CostPredictor, RecallPredictor
+from hnsw_cost.grid import build_pairs, valid_searches
 
 SETTING_COLUMNS = ["hnsw_ef_construction", "hnsw_M", "ef_search"]
 IDENTITY_COLUMNS = [
@@ -31,6 +33,7 @@ IDENTITY_COLUMNS = [
     *SETTING_COLUMNS,
     "num_docs",
     "true_log_cost",
+    "k", "recall",
 ]
 
 
@@ -59,10 +62,10 @@ def load_final_features(plan_path: Path) -> tuple[list[str], int]:
     """Load the final predictor feature list and seed base."""
     plan = json.loads(plan_path.read_text(encoding="utf-8"))
     matches = [
-        item["features"] for item in plan["variants"] if item["name"] == "final20"
+        item["features"] for item in plan["variants"] if item["name"] == "geocost"
     ]
     if len(matches) != 1:
-        raise RuntimeError("the experiment plan must contain final20")
+        raise RuntimeError("the experiment plan must contain geocost")
     return list(matches[0]), int(plan["random_seed_base"])
 
 
@@ -71,7 +74,7 @@ def load_table(path: Path, features: list[str]) -> pd.DataFrame:
     columns = list(dict.fromkeys([*IDENTITY_COLUMNS, *features]))
     frame = pd.read_parquet(path, columns=columns)
     if frame.duplicated(
-        ["dataset", "model_slug", "query_offset", *SETTING_COLUMNS]
+        ["dataset", "model_slug", "query_offset", *SETTING_COLUMNS, "k"]
     ).any():
         raise RuntimeError("training table contains duplicate query-setting rows")
     if not np.isfinite(frame[["num_docs", "true_log_cost"]].to_numpy(float)).all():
@@ -122,20 +125,19 @@ def direct_seconds(
         )
     faiss.omp_set_num_threads(1)
     total = 0.0
-    for ef_construction in grid["ef_construction_values"]:
-        for m_value in grid["M_values"]:
+    for ef_construction, m_value in build_pairs(grid):
+        started = time.perf_counter()
+        index = faiss.IndexHNSWFlat(
+            docs.shape[1], int(m_value), faiss.METRIC_INNER_PRODUCT
+        )
+        index.hnsw.efConstruction = int(ef_construction)
+        index.add(docs)
+        total += time.perf_counter() - started
+        for k, ef_search in valid_searches(grid):
+            index.hnsw.efSearch = int(ef_search)
             started = time.perf_counter()
-            index = faiss.IndexHNSWFlat(
-                docs.shape[1], int(m_value), faiss.METRIC_INNER_PRODUCT
-            )
-            index.hnsw.efConstruction = int(ef_construction)
-            index.add(docs)
+            index.search(queries, k)
             total += time.perf_counter() - started
-            for ef_search in grid["ef_search_values"]:
-                index.hnsw.efSearch = int(ef_search)
-                started = time.perf_counter()
-                index.search(queries, int(grid["top_k"]))
-                total += time.perf_counter() - started
     return total
 
 
@@ -159,12 +161,9 @@ def prediction_seconds(
     train = data.loc[train_mask]
     if train.empty:
         raise RuntimeError(f"empty training fold: {dataset}/{model_slug}")
-    medians = train[features].median(numeric_only=True).fillna(0.0)
-    model = build_lgbm(fold_index(data, dataset, model_slug), len(features), seed_base)
-    model.fit(
-        train[features].fillna(medians).astype(np.float32),
-        train["true_log_cost"].to_numpy(float),
-    )
+    fold = fold_index(data, dataset, model_slug)
+    model = CostPredictor(features).fit(train.loc[train.k == 10], fold_index=fold, seed_base=seed_base)
+    recall = RecallPredictor().fit(train, fold_index=fold)
     started = time.perf_counter()
     query_features = compute_final_query_features(
         queries,
@@ -175,16 +174,17 @@ def prediction_seconds(
     feature_time = time.perf_counter() - started
     started = time.perf_counter()
     inputs = settings.merge(query_features, how="cross")
-    x_test = inputs[features].fillna(medians).astype(np.float32)
     assembly_time = time.perf_counter() - started
     for _ in range(warmups):
-        model.predict(x_test, num_threads=1)
+        model.predict(inputs)
+        recall.predict(inputs)
     times = []
     for _ in range(repeats):
         started = time.perf_counter()
-        prediction = model.predict(x_test, num_threads=1)
+        prediction = model.predict(inputs)
+        recall_prediction = recall.predict(inputs)
         times.append(time.perf_counter() - started)
-    if not np.isfinite(prediction).all():
+    if not (np.isfinite(prediction).all() and np.isfinite(recall_prediction).all()):
         raise RuntimeError("prediction timing produced non-finite values")
     return feature_time + assembly_time + float(statistics.median(times))
 
@@ -261,12 +261,11 @@ def main() -> None:
             )
         settings = pd.DataFrame(
             [
-                (int(efc), int(m_value), int(ef_search), len(docs))
-                for efc in grid["ef_construction_values"]
-                for m_value in grid["M_values"]
-                for ef_search in grid["ef_search_values"]
+                (int(efc), int(m_value), int(ef_search), len(docs), k)
+                for efc, m_value in build_pairs(grid)
+                for k, ef_search in valid_searches(grid)
             ],
-            columns=[*SETTING_COLUMNS, "num_docs"],
+            columns=[*SETTING_COLUMNS, "num_docs", "k"],
         )
         measured_settings = set(
             map(

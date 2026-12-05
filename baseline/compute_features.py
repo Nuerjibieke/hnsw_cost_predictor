@@ -59,7 +59,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--output",
         type=Path,
-        default=repository / "example/output/baseline/pair_features.csv",
+        default=repository / "artifacts/example/baseline/pair_features.csv",
     )
     parser.add_argument("--device", default="auto")
     parser.add_argument("--tasks", nargs="*")

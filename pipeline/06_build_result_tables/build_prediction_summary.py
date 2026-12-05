@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Combine PGTuner and LightGBM metrics into the main paper result table."""
+"""Combine PGTuner and GeoCost metrics into the main result table."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def lightgbm_row(source: pd.DataFrame, variant: str, method: str) -> dict[str, object]:
+def geocost_row(source: pd.DataFrame, variant: str, method: str) -> dict[str, object]:
     """Convert one ablation row to the main-table metric units."""
     matches = source[source.variant == variant]
     if len(matches) != 1:
@@ -49,8 +49,8 @@ def main() -> None:
         raise RuntimeError("PGTuner summary must contain one row")
     rows = [
         baseline.iloc[0].to_dict(),
-        lightgbm_row(ablation, "context_only", "Global context only"),
-        lightgbm_row(ablation, "final20", "Ours (final20)"),
+        geocost_row(ablation, "context_only", "Global context only"),
+        geocost_row(ablation, "geocost", "GeoCost"),
     ]
     table = pd.DataFrame(rows)
     args.output.parent.mkdir(parents=True, exist_ok=True)

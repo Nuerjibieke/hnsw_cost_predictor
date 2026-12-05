@@ -64,7 +64,7 @@ def metric(true_log, pred_log):
     errors = qerror(true_cost, pred_cost)
     return {
         "n_rows": len(true_log),
-        "mae_log": float(np.mean(np.abs(true_log - pred_log))),
+        "mae_log": float(np.mean(np.abs(np.log1p(true_cost) - np.log1p(pred_cost)))),
         "qerror_median": float(np.nanmedian(errors)),
         "qerror_p95": float(np.nanpercentile(errors, 95)),
         "acc_1p2x": float(np.nanmean(errors <= 1.2)),

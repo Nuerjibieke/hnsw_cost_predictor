@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compute the canonical 16 query-local features from locked vector inputs."""
+"""Compute the final 13 query-local features from locked vector inputs."""
 
 from __future__ import annotations
 
@@ -41,6 +41,11 @@ def main() -> None:
     parser.add_argument("--datasets", nargs="*")
     parser.add_argument("--models", nargs="*")
     parser.add_argument("--query-block-size", type=int, default=16)
+    parser.add_argument("--mode", choices=["exact", "accelerated"], default="exact")
+    parser.add_argument("--partition-plan", type=Path)
+    parser.add_argument("--device", default="cpu")
+    parser.add_argument("--int8-library", type=Path)
+    parser.add_argument("--seed", type=int, default=20261027)
     args = parser.parse_args()
     if args.query_block_size <= 0:
         raise SystemExit("--query-block-size must be positive")
@@ -76,12 +81,15 @@ def main() -> None:
             raise RuntimeError(
                 f"vector cardinality mismatch for {dataset}/{model_slug}"
             )
-        frame = compute_final_query_features(
-            queries,
-            docs,
-            np.arange(len(queries), dtype=np.int64),
-            query_block_size=args.query_block_size,
-        )
+        if args.mode == "exact":
+            frame = compute_final_query_features(
+                queries, docs, np.arange(len(queries), dtype=np.int64),
+                query_block_size=args.query_block_size)
+        else:
+            from hnsw_cost.accelerated import compute_accelerated_features
+            plan = json.loads(args.partition_plan.read_text()) if args.partition_plan else None
+            frame = compute_accelerated_features(queries, docs, np.arange(len(queries)),
+                plan=plan, device=args.device, seed=args.seed, int8_library=args.int8_library)
         if list(frame.columns) != ["query_offset", *QUERY_FEATURES]:
             raise RuntimeError("feature schema mismatch")
         missing = {
@@ -109,6 +117,7 @@ def main() -> None:
             "num_docs": len(docs),
             "embedding_dim": int(docs.shape[1]),
             "feature_count": len(QUERY_FEATURES),
+            "extraction": args.mode,
             "missing_values": missing,
             "infinite_values": infinite,
             "output": output.name,

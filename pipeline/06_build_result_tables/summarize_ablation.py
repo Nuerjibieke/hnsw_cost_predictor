@@ -25,6 +25,7 @@ def main() -> None:
         "p95_qerror": "qerror_p95",
         "acc_1p2_percent": "acc_1p2x",
         "acc_1p5_percent": "acc_1p5x",
+        "recall_mae_pp": "recall_mae_pp",
     }
     for specification in plan["variants"]:
         path = args.training_root / specification["name"] / "fold_metrics.csv"

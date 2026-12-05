@@ -26,6 +26,7 @@ QUERY_COLUMNS = [
     "distance_computations",
     "num_docs",
     "true_log_cost",
+    "k",
 ]
 
 
@@ -36,18 +37,18 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--training-table",
         type=Path,
-        default=repository / "example/output/training_table.parquet",
+        default=repository / "artifacts/example/training_table.parquet",
     )
     parser.add_argument(
         "--pair-features",
         type=Path,
-        default=repository / "example/output/baseline/pair_features.csv",
+        default=repository / "artifacts/example/baseline/pair_features.csv",
     )
     parser.add_argument(
         "--config", type=Path, default=Path(__file__).with_name("config.json")
     )
     parser.add_argument(
-        "--output-root", type=Path, default=repository / "example/output/baseline"
+        "--output-root", type=Path, default=repository / "artifacts/example/baseline"
     )
     return parser.parse_args()
 
@@ -126,9 +127,9 @@ def main() -> None:
     args = parse_args()
     plan = json.loads(args.config.read_text(encoding="utf-8"))
     queries = pd.read_parquet(args.training_table, columns=QUERY_COLUMNS)
-    if queries.duplicated([*CONFIG_KEYS, "query_offset"]).any():
+    if queries.duplicated([*CONFIG_KEYS, "query_offset", "k"]).any():
         raise RuntimeError("the training table contains duplicate query-setting rows")
-    configurations = build_configuration_table(queries, args.pair_features)
+    configurations = build_configuration_table(queries.loc[queries.k == 10], args.pair_features)
     features = list(plan["features"])
     if not np.isfinite(configurations[features].to_numpy(float)).all():
         raise RuntimeError(
@@ -161,7 +162,10 @@ def main() -> None:
             raise RuntimeError(
                 "a configuration prediction could not be joined to its queries"
             )
-        fold_metrics = metric(held_queries.true_log_cost, held_queries.pred_log_cost)
+        fold_metrics = pd.DataFrame([
+            metric(group.true_log_cost, group.pred_log_cost)
+            for _, group in held_queries.groupby("k", observed=True)
+        ]).mean().to_dict()
         records.append(
             {
                 "fold_index": fold_index,

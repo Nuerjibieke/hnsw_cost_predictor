@@ -23,11 +23,12 @@ def main() -> None:
         "hnsw_ef_construction",
         "hnsw_M",
         "ef_search",
+        "k",
         "distance_computations",
         "pred_cost",
     ]
     frame = pd.read_parquet(args.predictions, columns=columns)
-    group_columns = columns[:6]
+    group_columns = columns[:7]
     rows = []
     for key, group in frame.groupby(group_columns, observed=True, sort=True):
         tau = kendalltau(
@@ -39,10 +40,11 @@ def main() -> None:
         rows.append(dict(zip(group_columns, key, strict=True), kendall_tau_b=tau))
     groups = pd.DataFrame(rows)
     splits = (
-        groups.groupby(["fold_index", "dataset", "model_slug"], observed=True)
+        groups.groupby(["fold_index", "dataset", "model_slug", "k"], observed=True)
         .agg(kendall_tau_b_mean=("kendall_tau_b", "mean"))
         .reset_index()
     )
+    splits = splits.groupby(["fold_index", "dataset", "model_slug"], observed=True).kendall_tau_b_mean.mean().reset_index()
     summary = pd.DataFrame(
         [
             {

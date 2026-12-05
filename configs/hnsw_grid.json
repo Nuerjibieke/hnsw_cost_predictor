@@ -2,7 +2,42 @@
   "metric": "inner_product",
   "normalize_embeddings": true,
   "top_k": 10,
-  "ef_construction_values": [40, 80, 160, 320],
-  "M_values": [8, 16, 32, 48],
-  "ef_search_values": [8, 16, 32, 64, 128, 256, 512]
+  "build_configs": [
+    {
+      "M": 16,
+      "ef_construction": 80
+    },
+    {
+      "M": 16,
+      "ef_construction": 160
+    },
+    {
+      "M": 32,
+      "ef_construction": 80
+    },
+    {
+      "M": 32,
+      "ef_construction": 160
+    },
+    {
+      "M": 48,
+      "ef_construction": 160
+    }
+  ],
+  "ef_search_values": [
+    16,
+    32,
+    64,
+    128,
+    256,
+    512
+  ],
+  "k_values": [
+    10,
+    20,
+    50,
+    100,
+    200,
+    500
+  ]
 }

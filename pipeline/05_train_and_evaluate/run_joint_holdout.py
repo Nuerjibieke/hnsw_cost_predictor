@@ -17,7 +17,9 @@ os.environ.setdefault("NUMEXPR_NUM_THREADS", "1")
 import numpy as np
 import pandas as pd
 
-from hnsw_cost.model import build_lgbm, joint_holdout_masks, metric
+from hnsw_cost.model import joint_holdout_masks, metric
+from hnsw_cost.features import RECALL_FEATURES
+from hnsw_cost.predictors import CostPredictor, RecallPredictor
 
 IDENTITY_COLUMNS = [
     "dataset",
@@ -29,6 +31,8 @@ IDENTITY_COLUMNS = [
     "distance_computations",
     "num_docs",
     "true_log_cost",
+    "k",
+    "recall",
 ]
 
 
@@ -117,29 +121,37 @@ def run_worker(args: argparse.Namespace, plan: dict) -> None:
             metric_path = base / "fold_metrics" / f"{token}.csv"
             prediction_path = base / "fold_predictions" / f"{token}.parquet"
             features = specification["features"]
-            train_features = data.iloc[train_index][features]
-            medians = train_features.median(numeric_only=True).fillna(0.0)
-            x_train = train_features.fillna(medians).astype(np.float32)
-            x_test = data.iloc[test_index][features].fillna(medians).astype(np.float32)
-            y_train = data.iloc[train_index].true_log_cost.to_numpy(float)
-            y_test = data.iloc[test_index].true_log_cost.to_numpy(float)
-            model = build_lgbm(fold_index, len(features), int(plan["random_seed_base"]))
-            model.fit(x_train, y_train)
-            pred_log = np.asarray(model.predict(x_test), float)
-            if pred_log.shape != y_test.shape or not np.isfinite(pred_log).all():
+            train, test = data.iloc[train_index], data.iloc[test_index]
+            cost_train = train.loc[train.k == 10]
+            cost_model = CostPredictor(features).fit(
+                cost_train, fold_index=fold_index,
+                epochs=args.epochs, batch_size=args.batch_size,
+                seed_base=int(plan["random_seed_base"]), threads=args.threads,
+            )
+            recall_features = [name for name in RECALL_FEATURES if name in features or name == "k"]
+            recall_model = RecallPredictor(recall_features).fit(
+                train, fold_index=fold_index, trees=args.trees, threads=args.threads)
+            pred_log = cost_model.predict_log(test)
+            pred_recall = recall_model.predict(test)
+            if pred_log.shape != (len(test),) or not np.isfinite(pred_log).all():
                 raise RuntimeError(f"invalid predictions for fold {fold_index}")
-
-            result = {
-                "variant": variant,
-                "fold_index": fold_index,
-                "held_dataset": held_dataset,
-                "held_model": held_model,
-                **metric(y_test, pred_log),
-            }
-            predictions = data.iloc[test_index][IDENTITY_COLUMNS].copy()
+            model_root = base / "models" / f"fold{fold_index:02d}"
+            cost_model.save(model_root / "cost")
+            recall_model.save(model_root / "recall")
+            predictions = test[IDENTITY_COLUMNS].copy()
             predictions["fold_index"] = fold_index
             predictions["pred_log_cost"] = pred_log
             predictions["pred_cost"] = np.maximum(np.expm1(pred_log), 1.0)
+            predictions["pred_recall"] = pred_recall
+            depths = []
+            for k, group in predictions.groupby("k", observed=True):
+                depths.append(dict(k=int(k), **metric(group.true_log_cost, group.pred_log_cost),
+                    recall_mae_pp=float(np.mean(np.abs(group.recall - group.pred_recall)) * 100)))
+            depth_metrics = pd.DataFrame(depths)
+            result = dict(variant=variant, fold_index=fold_index, held_dataset=held_dataset,
+                          held_model=held_model, n_rows=len(test),
+                          **depth_metrics.drop(columns=["k", "n_rows"]).mean().to_dict())
+            atomic_csv(depth_metrics, base / "depth_metrics" / f"{token}.csv")
             atomic_csv(pd.DataFrame([result]), metric_path)
             atomic_parquet(predictions, prediction_path)
         print(f"[ok] fold {fold_index}: {held_dataset}/{held_model}", flush=True)
@@ -182,6 +194,10 @@ def main() -> None:
     parser.add_argument("--output-root", type=Path, required=True)
     parser.add_argument("--num-workers", type=int, default=1)
     parser.add_argument("--worker-id", type=int, default=0)
+    parser.add_argument("--epochs", type=int, default=80)
+    parser.add_argument("--batch-size", type=int, default=8192)
+    parser.add_argument("--trees", type=int, default=420)
+    parser.add_argument("--threads", type=int, default=4)
     args = parser.parse_args()
     if args.num_workers <= 0 or not 0 <= args.worker_id < args.num_workers:
         raise SystemExit("invalid worker assignment")

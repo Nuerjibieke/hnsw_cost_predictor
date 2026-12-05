@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the complete HNSW cost-prediction pipeline on exported vectors."""
+"""Run the GeoCost cost and recall pipeline on exported vectors."""
 
 from __future__ import annotations
 
@@ -23,14 +23,19 @@ def parse_args() -> argparse.Namespace:
         "--lock", type=Path, default=REPOSITORY / "example/vector_manifests.json"
     )
     parser.add_argument(
-        "--output-root", type=Path, default=REPOSITORY / "example/output"
+        "--output-root", type=Path, default=REPOSITORY / "artifacts/example"
     )
     parser.add_argument(
-        "--results-root", type=Path, default=REPOSITORY / "example/results"
+        "--results-root", type=Path, default=REPOSITORY / "artifacts/example/results"
     )
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--faiss-threads", type=int, default=1)
     parser.add_argument("--prepare-only", action="store_true")
+    parser.add_argument("--grid", type=Path, default=REPOSITORY / "configs/hnsw_grid.json")
+    parser.add_argument("--plan", type=Path, default=REPOSITORY / "configs/ablation_plan.json")
+    parser.add_argument("--epochs", type=int, default=80)
+    parser.add_argument("--trees", type=int, default=420)
+    parser.add_argument("--overwrite", action="store_true")
     args = parser.parse_args()
     if args.workers <= 0 or args.faiss_threads <= 0:
         raise SystemExit("worker and thread counts must be positive")
@@ -72,6 +77,10 @@ def main() -> None:
     features = args.output_root / "query_features"
     training_table = args.output_root / "training_table.parquet"
     training = args.output_root / "joint_holdout"
+    generated = (indexes, costs, features, training, training_table,
+                 args.results_root / "summary.csv", args.results_root / "kendall.csv")
+    if not args.overwrite and any(path.exists() for path in generated):
+        raise FileExistsError("outputs already exist; choose a new output directory or pass --overwrite")
     for path in (indexes, costs, features, training, training_table):
         remove_generated_path(path)
     remove_generated_path(args.output_root / "training_table_summary.json")
@@ -91,6 +100,7 @@ def main() -> None:
             str(args.lock),
             "--threads",
             str(args.faiss_threads),
+            "--grid", str(args.grid),
         ],
         environment,
     )
@@ -106,6 +116,7 @@ def main() -> None:
             str(args.workers),
             "--faiss-threads",
             str(args.faiss_threads),
+            "--grid", str(args.grid),
         ],
         environment,
     )
@@ -146,7 +157,7 @@ def main() -> None:
             "pipeline/05_train_and_evaluate/run_joint_holdout.py",
             "worker",
             "--plan",
-            "configs/ablation_plan.json",
+            str(args.plan),
             "--training-table",
             str(training_table),
             "--output-root",
@@ -155,6 +166,7 @@ def main() -> None:
             "1",
             "--worker-id",
             "0",
+            "--epochs", str(args.epochs), "--trees", str(args.trees),
         ],
         environment,
     )
@@ -164,7 +176,7 @@ def main() -> None:
             "pipeline/05_train_and_evaluate/run_joint_holdout.py",
             "merge",
             "--plan",
-            "configs/ablation_plan.json",
+            str(args.plan),
             "--training-table",
             str(training_table),
             "--output-root",
@@ -177,7 +189,7 @@ def main() -> None:
             python,
             "pipeline/06_build_result_tables/summarize_ablation.py",
             "--plan",
-            "configs/ablation_plan.json",
+            str(args.plan),
             "--training-root",
             str(training),
             "--output",
@@ -190,7 +202,7 @@ def main() -> None:
             python,
             "pipeline/06_build_result_tables/compute_within_setting_kendall.py",
             "--predictions",
-            str(training / "final20/predictions.parquet"),
+            str(training / "geocost/predictions.parquet"),
             "--output",
             str(args.results_root / "kendall.csv"),
         ],

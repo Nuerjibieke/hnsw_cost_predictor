@@ -177,11 +177,8 @@ def main() -> None:
     metric = "ip" if metric_name == "inner_product" else metric_name
     normalize = bool(grid["normalize_embeddings"])
     top_k = int(grid["top_k"])
-    pairs = [
-        (int(efc), int(m))
-        for efc in grid["ef_construction_values"]
-        for m in grid["M_values"]
-    ]
+    from hnsw_cost.grid import build_pairs
+    pairs = build_pairs(grid)
     if (
         metric not in {"ip", "l2"}
         or top_k <= 0
