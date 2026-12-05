@@ -3,6 +3,12 @@
 This project predicts per-query HNSW distance computations from index settings,
 corpus size, and 16 vector-space features.
 
+## Theoretical proofs
+
+The complete proofs for Section IV-D of **Geometry-Aware HNSW Search Cost
+Prediction** are available in the [supplementary PDF](supplementary/theoretical_proofs.pdf).
+[Source and build instructions](supplementary/README.md) are included.
+
 ## Install
 
 ```bash

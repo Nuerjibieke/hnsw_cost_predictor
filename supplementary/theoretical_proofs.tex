@@ -1,0 +1,467 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\theoremstyle{definition}
+\newtheorem{example}{Example}
+\title{GeoCost: Complete Theoretical Proofs\\[0.4em]
+\large Supplement to ``Geometry-Aware HNSW Search Cost Prediction''}
+\author{}
+\date{}
+\begin{document}
+\maketitle
+In a simplified ordering model, we bound the expected number of examinations needed to find all $K$ corpus vectors nearest to the query. These bounds help explain why GeoCost uses RC, Separation Score, and LID to predict search cost. This supplement expands the proofs in Section IV-D of the paper. Lemma and theorem numbers match those in the paper.
+
+\section{Estimation Model Formulation}
+\label{sec:theory-model}
+Fix the query embedding $q_m$ and let the target set consist of the $K$ closest vectors in the corpus $X_m$ of size $N$ ($1\le K<N$). We call the remaining corpus vectors \emph{background vectors} and each distance computation between $q_m$ and a corpus vector an \emph{examination}. Examining a background vector before finding all $K$ targets adds one examination.
+
+For this query, we write $d_{(i)}$ for the ordered distance $d_{(i)}(q_m)$ from the query to the corpus vectors, listed in nondecreasing order. Assume $0<d_{(i)}\le d_{\max}<\infty$ for all $i$ and $d_{(K)}<d_{(K+1)}$. The true distances determine the target set, but the order in which HNSW examines vectors is unknown before search. To model this order, we keep the true distances fixed and assign each vector a perturbed score $\xi_i=d_{(i)}+\eta_i$. The perturbations are independent $\mathcal N(0,\sigma^2)$ variables, with $\sigma>0$ fixed across comparisons. Each vector is examined once in ascending score order. The continuous perturbations give distinct scores with probability one. This model allows us to calculate the probability that a background vector is examined before a target vector.
+
+\begin{example}
+Let $N=3$ and $K=1$, with points $A$, $X$, and $Y$ at distances $0.50$, $0.51$, and $1.50$ from the query, respectively. The target vector is $A$. For perturbations $+0.03$, $-0.03$, and $-0.03$, their scores become $0.53$, $0.48$, and $1.47$, respectively. The resulting examination order is $X,A,Y$. Finding $A$ takes two examinations because $X$ comes first. Point $Y$ receives the same perturbation as $X$ but remains after $A$.
+\end{example}
+
+Let $\operatorname{pos}(j)$ denote the position of target vector $j$ in the examination order. The last target vector appears at position $\ell^*=\max_{1\le j\le K}\operatorname{pos}(j)$. Of the first $\ell^*$ vectors examined, $K$ are target vectors and $\ell^*-K$ are background vectors. We study $\mathbb E_{\eta}[\ell^*]$ while holding the query, distances, and $\sigma$ fixed.
+
+\section{Bounds on the Expected Examination Count}
+\label{sec:theory-bounds}
+
+A background vector contributes one extra examination if it precedes at least one target. We compare each background vector with each target vector and count an \emph{inversion} whenever the background vector is examined first. Let $J$ denote the total number of inversions. Every extra examination contributes to $J$, and each pair's inversion probability can be computed from the difference between its distances to the query and the perturbation scale $\sigma$. We use these probabilities to bound the expected number of extra examinations. For example, suppose $A$ and $B$ are the targets and the examination order is $X,A,B,Y$. By the time we find both targets, we have examined just one background vector, $X$. Since $X$ precedes both $A$ and $B$, it forms two inversions.
+
+\begin{lemma}
+\label{lem:expected-inversions}
+For a background vector $i$ ($K<i\le N$) and a target vector $j$ ($1\le j\le K$), let $p_{ij}=\Pr(\xi_i<\xi_j)$. Then $p_{ij}=\Phi\!\left(\frac{d_{(j)}-d_{(i)}}{\sqrt{2}\sigma}\right)$, where $\Phi$ is the standard normal cumulative distribution function. The expected number of inversions is $\mathbb E_\eta[J]=\sum_{i=K+1}^{N}\sum_{j=1}^{K}p_{ij}$.
+\end{lemma}
+
+\begin{proof}
+An inversion occurs precisely when
+\[
+  d_{(i)}+\eta_i<d_{(j)}+\eta_j,
+  \qquad\text{equivalently,}\qquad
+  \eta_i-\eta_j<d_{(j)}-d_{(i)}.
+\]
+Independence of the perturbations gives
+$\eta_i-\eta_j\sim\mathcal N(0,2\sigma^2)$. Consequently,
+\[
+ p_{ij}
+ =\Pr\!\left(\frac{\eta_i-\eta_j}{\sqrt{2}\sigma}
+      <\frac{d_{(j)}-d_{(i)}}{\sqrt{2}\sigma}\right)
+ =\Phi\!\left(\frac{d_{(j)}-d_{(i)}}{\sqrt{2}\sigma}\right).
+\]
+Let $I_{ij}=\mathbf 1\{\xi_i<\xi_j\}$ be the indicator of this inversion.
+Then $J=\sum_{i=K+1}^{N}\sum_{j=1}^{K}I_{ij}$ and
+$\mathbb E_\eta[I_{ij}]=p_{ij}$. Linearity of expectation therefore gives
+\[
+ \mathbb E_\eta[J]
+ =\sum_{i=K+1}^{N}\sum_{j=1}^{K}\mathbb E_\eta[I_{ij}]
+ =\sum_{i=K+1}^{N}\sum_{j=1}^{K}p_{ij}.
+\]
+This use of linearity does not require the inversion indicators to be independent.
+\end{proof}
+
+\begin{lemma}
+\label{lem:examination-bounds}
+Every examination order satisfies $\frac{J}{K}\le \ell^*-K\le J$. Consequently, the expected examination count satisfies $K+\frac{\mathbb E_\eta[J]}{K}\le \mathbb E_\eta[\ell^*]\le \min\{N,K+\mathbb E_\eta[J]\}$.
+\end{lemma}
+
+\begin{proof}
+Fix an examination order. For each background vector $i$, let
+$c_i=\sum_{j=1}^{K}\mathbf 1\{\xi_i<\xi_j\}$ be the number of targets
+examined after it. If $i$ appears after the last target, then $c_i=0$.
+Otherwise, at least one and at most $K$ targets remain, so $1\le c_i\le K$.
+Exactly $\ell^*-K$ background vectors appear before the last target.
+Since $J=\sum_{i=K+1}^{N}c_i$, summing these contributions gives
+\[
+ \ell^*-K\le J\le K(\ell^*-K).
+\]
+Dividing the right-hand inequality by $K$ and rearranging yields
+$\frac{J}{K}\le\ell^*-K\le J$. Taking expectations and adding $K$ gives
+\[
+ K+\frac{\mathbb E_\eta[J]}{K}
+ \le\mathbb E_\eta[\ell^*]
+ \le K+\mathbb E_\eta[J].
+\]
+The last target appears among the $N$ corpus vectors, so $\ell^*\le N$
+for every order. Combining $\mathbb E_\eta[\ell^*]\le N$ with the preceding
+upper bound proves the stated result.
+\end{proof}
+
+Lemma~\ref{lem:examination-bounds} allows us to bound the expected examination count through $\mathbb E_\eta[J]$, which depends on the gaps between background and target distances to the query. Relative Contrast compares the mean distance from the query to all corpus vectors with the distance to the $K$-th nearest neighbor. Separation Score gives greater weight to background vectors closer to the query. We next relate both features to $\mathbb E_\eta[J]$. We then use local distance growth, which LID estimates, to derive a lower bound on the expected examination count.
+
+\section{Relative Contrast and Separation Score}
+\label{sec:theory-distance-separation}
+
+Let $\mu=\frac{1}{N-K}\sum_{i=K+1}^{N}d_{(i)}$ denote the mean background distance. For target vector $j$, the average distance gap is $\mu-d_{(j)}$. Relative Contrast is $\operatorname{rc}_K(q_m)=\frac{\frac{1}{N}\sum_{i=1}^{N}d_{(i)}}{d_{(K)}}$. Rearranging this definition gives $\mu=\frac{N d_{(K)}\operatorname{rc}_K(q_m)-\sum_{j=1}^{K}d_{(j)}}{N-K}$. The following theorem uses these average gaps to derive a lower bound on the expected examination count.
+
+
+\begin{theorem}[Relative Contrast Lower Bound]
+\label{thm:relative-contrast}
+Fix $N$, $K$, the target distances, and $\sigma$. Let $b=(N-K)\sum_{j=1}^{K}\Phi\!\left(\frac{d_{(j)}-\mu}{\sqrt{2}\sigma}\right)$ be the expected inversion count when all background distances equal $\mu$. Then $\mathbb E_\eta[J]\ge b$, with equality if and only if $d_{(K+1)}=\cdots=d_{(N)}=\mu$. The expected examination count satisfies $\mathbb E_\eta[\ell^*]\ge K+\frac{b}{K}$.
+\end{theorem}
+
+\begin{proof}
+For a background vector at distance $x$, define
+\[
+ H(x)=\sum_{j=1}^{K}\Phi\!\left(\frac{d_{(j)}-x}{\sqrt{2}\sigma}\right).
+\]
+By Lemma~\ref{lem:expected-inversions}, this is the expected number of
+inversions involving that vector, and
+\[
+ \mathbb E_\eta[J]=\sum_{i=K+1}^{N}H(d_{(i)}).
+\]
+The derivative $\Phi'$ is the strictly positive standard normal density,
+and $\Phi''(u)=-u\Phi'(u)$. Applying the chain rule twice gives
+\begin{align*}
+ H'(x)
+ &=-\frac{1}{\sqrt{2}\sigma}
+   \sum_{j=1}^{K}\Phi'\!\left(\frac{d_{(j)}-x}{\sqrt{2}\sigma}\right),\\
+ H''(x)
+ &=\frac{1}{(\sqrt{2}\sigma)^3}
+   \sum_{j=1}^{K}(x-d_{(j)})
+       \Phi'\!\left(\frac{d_{(j)}-x}{\sqrt{2}\sigma}\right).
+\end{align*}
+For $x>d_{(K)}$, every factor $x-d_{(j)}$ is positive. Hence
+$H''(x)>0$, and $H$ is strictly convex on the background distance interval.
+Applying Jensen's inequality with equal weight $\frac{1}{N-K}$ to each
+background distance gives
+\[
+ \frac{1}{N-K}\sum_{i=K+1}^{N}H(d_{(i)})
+ \ge H\!\left(\frac{1}{N-K}\sum_{i=K+1}^{N}d_{(i)}\right)
+ =H(\mu).
+\]
+Multiplying by $N-K$ therefore yields
+\[
+ \mathbb E_\eta[J]\ge (N-K)H(\mu)=b.
+\]
+All weights are positive, so strict convexity gives equality if and only
+if all background distances equal $\mu$. Finally,
+Lemma~\ref{lem:examination-bounds} gives
+\[
+ \mathbb E_\eta[\ell^*]
+ \ge K+\frac{\mathbb E_\eta[J]}{K}
+ \ge K+\frac{b}{K}.\qedhere
+\]
+\end{proof}
+
+\textbf{Conclusion.} With $N$, $K$, the target distances, and $\sigma$ fixed, a larger Relative Contrast increases each average gap $\mu-d_{(j)}$. Each term in $b$ therefore decreases, giving a smaller lower bound $K+\frac{b}{K}$ on the expected examination count. To see what RC captures even at the same mean background distance, consider increasing only $d_{(K)}$ toward $\mu$. Then $\mu$ stays fixed and $\operatorname{rc}_K(q_m)=\frac{1}{N}\left(1+\frac{\sum_{i\ne K}d_{(i)}}{d_{(K)}}\right)$ decreases. As the gap narrows, the probability that a background vector at distance $\mu$ is examined before the $K$-th target, $\Phi\!\left(\frac{d_{(K)}-\mu}{\sqrt{2}\sigma}\right)$, moves closer to $1/2$. In this case, more background vectors are examined on average before all $K$ targets are found, so $\mathbb E_\eta[\ell^*]$ increases.
+
+For a fixed target vector, Lemma~\ref{lem:expected-inversions} shows that a background vector closer to the query is more likely to be examined before that target vector. This motivates the inverse distance weights in Separation Score. Let $a=\frac{1}{K}\sum_{j=1}^{K}d_{(j)}$ denote the mean target distance, so $\operatorname{sep}_K(q_m)=\frac{a}{N}\sum_{i=K+1}^{N}\frac{1}{d_{(i)}}$. Holding the target distances and $\mu$ fixed keeps the baseline $b$ in Theorem~\ref{thm:relative-contrast} unchanged. Background distances with the same mean can still yield different expected inversion counts. The next theorem uses Separation Score to bound the excess $\mathbb E_\eta[J]-b$.
+
+\begin{theorem}[Separation Score Bounds]
+\label{thm:separation-score}
+Fix $N$, $K$, the target distances, $\sigma$, $d_{\max}$, and the background mean $\mu$, with $d_{(K)}<\mu\le d_{\max}$. Let $\operatorname{sep}_0=\frac{a(N-K)}{N\mu}$ denote the Separation Score when all background distances equal $\mu$. Define $\Delta_{\mathrm{sep}}=\operatorname{sep}_K(q_m)-\operatorname{sep}_0$. Then $\Delta_{\mathrm{sep}}\ge0$, and there exist positive constants $C_1\le C_2$ such that $C_1\Delta_{\mathrm{sep}}\le\mathbb E_\eta[J]-b\le C_2\Delta_{\mathrm{sep}}$. These constants depend only on the fixed quantities and apply to all background distance configurations with mean $\mu$. Consequently, $\mathbb E_\eta[\ell^*]\ge K+\frac{b+C_1\Delta_{\mathrm{sep}}}{K}$ and $\mathbb E_\eta[\ell^*]\le\min\{N,K+b+C_2\Delta_{\mathrm{sep}}\}$.
+\end{theorem}
+
+\begin{proof}
+All sums written as $\sum_i$ in this proof are over the background
+vectors $i=K+1,\ldots,N$.
+
+\emph{The two excess quantities and cancellation of the linear terms.}
+By the definition of the background mean,
+\begin{equation}
+ \sum_i(d_{(i)}-\mu)
+ =\sum_i d_{(i)}-(N-K)\mu=0.
+ \label{eq:zero-deviations}
+\end{equation}
+Recall $H$ from the proof of Theorem~\ref{thm:relative-contrast}, and let
+$h(x)=\frac{1}{x}$. The baseline quantities are
+$b=(N-K)H(\mu)$ and
+$\operatorname{sep}_0=\frac{a}{N}(N-K)h(\mu)$. Subtracting these baselines
+from the corresponding quantities for the given background distances gives
+\begin{align}
+ \mathbb E_\eta[J]-b
+ &=\sum_i\bigl[H(d_{(i)})-H(\mu)\bigr],\label{eq:inversion-excess}\\
+ \Delta_{\mathrm{sep}}
+ &=\frac{a}{N}\sum_i\bigl[h(d_{(i)})-h(\mu)\bigr].\label{eq:sep-excess}
+\end{align}
+For either $f=H$ or $f=h$, define its first-order Taylor remainder at
+$\mu$ by
+\[
+ R_f(x)=f(x)-f(\mu)-f'(\mu)(x-\mu).
+\]
+This definition gives the exact identity
+$f(x)-f(\mu)=f'(\mu)(x-\mu)+R_f(x)$. Summing it over the background
+distances and applying~\eqref{eq:zero-deviations} yields
+\[
+ \sum_i\bigl[f(d_{(i)})-f(\mu)\bigr]
+ =f'(\mu)\sum_i(d_{(i)}-\mu)+\sum_i R_f(d_{(i)})
+ =\sum_i R_f(d_{(i)}).
+\]
+Thus the linear terms cancel for both functions. Applying this identity
+to~\eqref{eq:inversion-excess} and~\eqref{eq:sep-excess} gives
+\begin{equation}
+ \mathbb E_\eta[J]-b=\sum_i R_H(d_{(i)}),
+ \qquad
+ \Delta_{\mathrm{sep}}=\frac{a}{N}\sum_i R_h(d_{(i)}).
+ \label{eq:remainder-identities}
+\end{equation}
+
+\emph{Comparison of the remainders, including their limit at $\mu$.}
+The proof of Theorem~\ref{thm:relative-contrast} shows that $H$ is strictly
+convex on $[d_{(K)},d_{\max}]$. The same holds for $h$, since
+$h''(x)=\frac{2}{x^3}>0$ for $x>0$. A strictly convex differentiable
+function lies strictly above its tangent away from the tangency point.
+Therefore, both remainders are positive for $x\ne\mu$ in this interval
+and equal zero at $\mu$.
+
+In particular, using $h'(\mu)=-\frac{1}{\mu^2}$ gives
+\[
+ R_h(x)=\frac{1}{x}-\frac{1}{\mu}+\frac{x-\mu}{\mu^2}
+       =\frac{(x-\mu)^2}{\mu^2x}\ge0.
+\]
+The second identity in~\eqref{eq:remainder-identities}, together with
+$a>0$, proves $\Delta_{\mathrm{sep}}\ge0$.
+For $x\ne\mu$, define
+\[
+ Q(x)=\frac{R_H(x)}{R_h(x)}.
+\]
+The denominator is positive, so $Q$ is positive and continuous away
+from $\mu$. To determine its limit at $\mu$, divide both remainders
+by $(x-\mu)^2$. The explicit formula for $R_h$ gives
+\[
+ \frac{R_h(x)}{(x-\mu)^2}=\frac{1}{\mu^2x},
+ \qquad
+ \lim_{x\to\mu}\frac{R_h(x)}{(x-\mu)^2}=\frac{1}{\mu^3},
+\]
+where the limit follows from continuity of $\frac{1}{x}$ at $\mu>0$.
+Taylor's theorem applied to $H$ gives, for each $x\ne\mu$,
+\[
+ R_H(x)=\frac{H''(t_x)}{2}(x-\mu)^2
+\]
+for some point $t_x$ between $x$ and $\mu$. The inequality
+$|t_x-\mu|\le |x-\mu|$ ensures that $t_x$ approaches $\mu$ as $x$ does.
+Continuity of $H''$ therefore implies
+\[
+ \lim_{x\to\mu}\frac{R_H(x)}{(x-\mu)^2}
+ =\frac{H''(\mu)}{2}.
+\]
+Taking the ratio of these limits, whose denominator is strictly positive,
+gives
+\begin{equation}
+ \lim_{x\to\mu}Q(x)
+ =\frac{\frac{H''(\mu)}{2}}{\frac{1}{\mu^3}}
+ =\frac{\mu^3H''(\mu)}{2}>0.
+ \label{eq:ratio-limit}
+\end{equation}
+The last inequality follows from $\mu>d_{(K)}$ and the formula for $H''$
+in Theorem~\ref{thm:relative-contrast}. If $\mu=d_{\max}$, the limits
+within $[d_{(K)},d_{\max}]$ are taken from the left and give the same value.
+
+\emph{Uniform constants and summation.}
+Define $Q(\mu)$ by~\eqref{eq:ratio-limit}. Then $Q$ is continuous and
+strictly positive on the compact interval $[d_{(K)},d_{\max}]$. Set
+\[
+ C_1=\frac{N}{a}\min_{x\in[d_{(K)},d_{\max}]}Q(x),
+ \qquad
+ C_2=\frac{N}{a}\max_{x\in[d_{(K)},d_{\max}]}Q(x).
+\]
+Both extrema are attained, and $0<C_1\le C_2<\infty$. These constants
+depend only on $N$, $K$, the target distances, $\sigma$, $d_{\max}$, and
+$\mu$, all of which are fixed in the theorem. Multiplying the bounds
+on $Q(x)$ by $R_h(x)>0$ gives
+\[
+ \frac{a}{N}C_1R_h(x)\le R_H(x)\le\frac{a}{N}C_2R_h(x)
+ \qquad(x\ne\mu).
+\]
+The same inequalities hold at $x=\mu$, since both remainders vanish
+there. Substituting $x=d_{(i)}$ and summing gives
+\[
+ \frac{a}{N}C_1\sum_iR_h(d_{(i)})
+ \le\sum_iR_H(d_{(i)})
+ \le\frac{a}{N}C_2\sum_iR_h(d_{(i)}).
+\]
+Using~\eqref{eq:remainder-identities} now yields
+\[
+ C_1\Delta_{\mathrm{sep}}
+ \le\mathbb E_\eta[J]-b
+ \le C_2\Delta_{\mathrm{sep}}.
+\]
+Finally, substituting these bounds into
+Lemma~\ref{lem:examination-bounds} gives
+\begin{align*}
+ \mathbb E_\eta[\ell^*]
+ &\ge K+\frac{\mathbb E_\eta[J]}{K}
+  \ge K+\frac{b+C_1\Delta_{\mathrm{sep}}}{K},\\
+ \mathbb E_\eta[\ell^*]
+ &\le\min\{N,K+\mathbb E_\eta[J]\}
+  \le\min\{N,K+b+C_2\Delta_{\mathrm{sep}}\}.\qedhere
+\end{align*}
+\end{proof}
+
+\textbf{Conclusion.} Under the conditions of Theorem~\ref{thm:separation-score}, a larger Separation Score increases $\Delta_{\mathrm{sep}}$, raising the lower bound $K+(b+C_1\Delta_{\mathrm{sep}})/K$ on the expected examination count. The upper bound $\min\{N,K+b+C_2\Delta_{\mathrm{sep}}\}$ also rises until it reaches $N$. We next count nearby background vectors to relate local distance growth to the expected count.
+
+\section{Local Distance Growth}
+\label{sec:theory-local-growth}
+
+Even for two queries with the same $K$-th nearest-neighbor distance, expanding the radius slightly can bring many new vectors into one neighborhood and few into the other. These background vectors are only slightly farther from the query than its $K$-th nearest neighbor, so a small perturbation can place them ahead of it in the examination order. Each background vector that precedes this neighbor adds one extra examination before all $K$ targets are found. The next lemma uses the count in this range to give a lower bound on the expected examination count.
+
+\begin{lemma}[Nearby background vectors]
+\label{lem:nearby-background-points}
+For any $\delta>0$, let $B_\delta=\#\{i>K:d_{(i)}\le d_{(K)}+\delta\}$. Under the simplified ordering model, $\mathbb E_\eta[\ell^*]\ge K+B_\delta\Phi\!\left(-\frac{\delta}{\sqrt{2}\sigma}\right)$.
+\end{lemma}
+
+\begin{proof}
+Every background vector examined before target $K$ is examined before
+all $K$ targets have been found. Each such vector therefore contributes
+one of the $\ell^*-K$ extra examinations, giving the pointwise inequality
+\[
+ \ell^*-K\ge\sum_{i=K+1}^{N}\mathbf 1\{\xi_i<\xi_K\}.
+\]
+If $d_{(i)}\le d_{(K)}+\delta$, then $d_{(K)}-d_{(i)}\ge-\delta$.
+Lemma~\ref{lem:expected-inversions} and monotonicity of $\Phi$ give
+\[
+ \Pr(\xi_i<\xi_K)
+ =\Phi\!\left(\frac{d_{(K)}-d_{(i)}}{\sqrt{2}\sigma}\right)
+ \ge\Phi\!\left(-\frac{\delta}{\sqrt{2}\sigma}\right).
+\]
+There are exactly $B_\delta$ such background vectors. Taking expectations
+in the pointwise inequality and retaining these nonnegative contributions
+gives
+\begin{align*}
+ \mathbb E_\eta[\ell^*-K]
+ &\ge\sum_{i=K+1}^{N}\Pr(\xi_i<\xi_K)\\
+ &\ge\sum_{\substack{K<i\le N\\d_{(i)}\le d_{(K)}+\delta}}
+     \Pr(\xi_i<\xi_K)\\
+ &\ge B_\delta\Phi\!\left(-\frac{\delta}{\sqrt{2}\sigma}\right).
+\end{align*}
+Adding $K$ proves the result.
+\end{proof}
+
+In the preceding lemma, the true distances fix the number $B_\delta$ of nearby background vectors. The Gaussian perturbations affect only the order in which the vectors are examined, so the expected examination count $\mathbb E_\eta[\ell^*]$ averages only over the perturbations. To relate $B_\delta$ to local distance growth, we model the true distances using their cumulative distribution function $F$. Since $B_\delta$ varies across background samples $\mathcal B$, we also average the lemma's bound over these samples.
+
+\begin{theorem}[Neighborhood Growth Lower Bound]
+\label{prop:local-distance-growth}
+Fix the target distances and let $r=d_{(K)}<d_{\max}$. Let $F$ be the cumulative distribution function of an absolutely continuous distance variable supported on $(0,d_{\max}]$, with $0<F(r)<1$. Draw $N-K$ independent background distances from $F$ conditional on exceeding $r$, and let $\mathcal B$ denote the resulting sample. The Gaussian perturbations $\eta$ are independent of $\mathcal B$. To express the probability mass in $(r,r+\delta]$ in terms of the growth rate at $r$, suppose that $F(t)=F(r)(t/r)^\beta$ for $r\le t\le r+\delta$, where $\beta>0$ and $0<\delta\le d_{\max}-r$. Then the population LID at radius $r$ is $\mathrm{LID}_F(r)=\beta$, and the expected total examination count satisfies $\mathbb E_{\mathcal B,\eta}[\ell^*]\ge K+(N-K)\frac{F(r)}{1-F(r)}\left[\left(1+\frac{\delta}{r}\right)^{\mathrm{LID}_F(r)}-1\right]\Phi\!\left(-\frac{\delta}{\sqrt{2}\sigma}\right)$.
+\end{theorem}
+
+\begin{proof}
+\emph{The population LID.}
+The population LID at radius $r$ is defined by~\cite[Def.~1]{Amsaleg2015estimating}
+\[
+ \mathrm{LID}_F(r)
+ =\lim_{\epsilon\to0^+}
+   \frac{\log\!\left(\frac{F((1+\epsilon)r)}{F(r)}\right)}
+        {\log(1+\epsilon)},
+\]
+where $\epsilon$ approaches zero from above. For
+$0<\epsilon\le\frac{\delta}{r}$, the radius $(1+\epsilon)r$ lies in
+$[r,r+\delta]$. The assumed growth law therefore gives
+\[
+ \frac{F((1+\epsilon)r)}{F(r)}=(1+\epsilon)^\beta,
+ \qquad
+ \frac{\log\!\left(\frac{F((1+\epsilon)r)}{F(r)}\right)}
+      {\log(1+\epsilon)}
+ =\frac{\beta\log(1+\epsilon)}{\log(1+\epsilon)}=\beta.
+\]
+This equality holds for every sufficiently small positive $\epsilon$,
+so taking the limit proves $\mathrm{LID}_F(r)=\beta$.
+
+\emph{The expected number of nearby background vectors.}
+Let $D$ have cumulative distribution function $F$. A background distance
+is drawn from the conditional distribution of $D$ given $D>r$.
+Because $\{r<D\le r+\delta\}\subseteq\{D>r\}$, its probability of
+belonging to $(r,r+\delta]$ is
+\begin{equation}
+ \Pr(r<D\le r+\delta\mid D>r)
+ =\frac{\Pr(r<D\le r+\delta)}{\Pr(D>r)}
+ =\frac{F(r+\delta)-F(r)}{1-F(r)}.
+ \label{eq:conditional-shell}
+\end{equation}
+The denominator is positive because $F(r)<1$.
+Before sorting, write the $N-K$ sampled background distances as
+$D_1,\ldots,D_{N-K}$. Then
+$B_\delta=\sum_{s=1}^{N-K}\mathbf 1\{D_s\le r+\delta\}$, since every
+$D_s>r$ by construction. Sorting the sample does not change this count.
+By linearity of expectation and~\eqref{eq:conditional-shell},
+\begin{align}
+ \mathbb E_{\mathcal B}[B_\delta]
+ &=(N-K)\frac{F(r+\delta)-F(r)}{1-F(r)}\notag\\
+ &=(N-K)\frac{F(r)}{1-F(r)}
+       \left[\left(1+\frac{\delta}{r}\right)^\beta-1\right],
+ \label{eq:expected-nearby}
+\end{align}
+where the second equality uses the growth law at $r+\delta$.
+
+\emph{Averaging over the two sources of randomness.}
+For each fixed background sample $\mathcal B$, the true distances and
+$B_\delta$ are fixed. Independence of the Gaussian perturbations from
+$\mathcal B$ preserves the perturbation model conditional on that sample.
+Lemma~\ref{lem:nearby-background-points} therefore gives
+\[
+ \mathbb E_\eta[\ell^*\mid\mathcal B]
+ \ge K+B_\delta\Phi\!\left(-\frac{\delta}{\sqrt{2}\sigma}\right).
+\]
+The conditional expectation first averages over $\eta$. Averaging this
+inequality over $\mathcal B$ and using the law of total expectation gives
+\begin{align*}
+ \mathbb E_{\mathcal B,\eta}[\ell^*]
+ &=\mathbb E_{\mathcal B}
+     \bigl[\mathbb E_\eta[\ell^*\mid\mathcal B]\bigr]\\
+ &\ge K+\mathbb E_{\mathcal B}[B_\delta]
+       \Phi\!\left(-\frac{\delta}{\sqrt{2}\sigma}\right)\\
+ &=K+(N-K)\frac{F(r)}{1-F(r)}
+       \left[\left(1+\frac{\delta}{r}\right)^\beta-1\right]
+       \Phi\!\left(-\frac{\delta}{\sqrt{2}\sigma}\right).
+\end{align*}
+All expectations are finite because $K\le\ell^*\le N$ and
+$0\le B_\delta\le N-K$. Substituting
+$\beta=\mathrm{LID}_F(r)$ proves the stated bound.
+\end{proof}
+
+\textbf{Conclusion.} The population LID measures the relative increase in $F$ per relative increase in radius at $r$. When $r+\delta<d_{\max}$ and the other parameters are fixed, a larger $\mathrm{LID}_F(r)$ increases the probability that a distance drawn from $F$ falls in $(r,r+\delta]$. More background vectors are therefore expected in this interval, raising the lower bound on the expected total examination count. For search cost prediction, GeoCost uses $\operatorname{lid}_K(q_m)$, a maximum likelihood estimate of LID computed from nearest-neighbor distances~\cite{Levina2004maximum,Amsaleg2015estimating}.
+
+
+The power law must define a valid cumulative distribution function.
+Since $F(r+\delta)\le1$, its admissible exponent satisfies
+\[
+ 0<\beta\le\frac{\log\!\left(\frac{1}{F(r)}\right)}
+                    {\log\!\left(1+\frac{\delta}{r}\right)}.
+\]
+When $r+\delta=d_{\max}$, the identity $F(d_{\max})=1$ fixes $\beta$
+at the upper endpoint of this range.
+
+For $K\ge2$, the feature in the paper uses the $K$-th distance as
+$r=d_{(K)}$ and the $K-1$ distances below it,
+\[
+ \operatorname{lid}_K(q_m)
+ =\frac{K-1}{\sum_{j=1}^{K-1}\log\!\left(\frac{r}{d_{(j)}}\right)}.
+\]
+Its connection to the exponent in Theorem~\ref{prop:local-distance-growth}
+can be made explicit under the same power law inside $r$. Specifically,
+suppose that, conditional on $r$, the $K-1$ inner distances are the
+ordered values of independent draws with cumulative distribution
+$(t/r)^\beta$ for $0<t<r$, using the same exponent as in the theorem.
+The density is $\frac{\beta}{r}(t/r)^{\beta-1}$, and the log likelihood,
+up to terms independent of $\beta$, is
+\[
+ (K-1)\log\beta
+ +(\beta-1)\sum_{j=1}^{K-1}\log\!\left(\frac{d_{(j)}}{r}\right).
+\]
+Its derivative vanishes at $\beta=\operatorname{lid}_K(q_m)$, and its
+second derivative is $-\frac{K-1}{\beta^2}<0$. Thus this feature is the
+maximum likelihood estimate of the shared exponent under the stated
+sampling condition, consistent with nearest-neighbor likelihood
+estimation~\cite{Levina2004maximum,Amsaleg2015estimating}.
+
+\begin{thebibliography}{2}
+\bibitem{Amsaleg2015estimating}
+L. Amsaleg, O. Chelly, T. Furon, S. Girard, M. E. Houle,
+K.-i. Kawarabayashi, and M. Nett.
+Estimating local intrinsic dimensionality.
+In \emph{Proceedings of the 21st ACM SIGKDD International Conference on
+Knowledge Discovery and Data Mining}, pages 29--38, 2015.
+\href{https://doi.org/10.1145/2783258.2783405}{doi:10.1145/2783258.2783405}.
+
+\bibitem{Levina2004maximum}
+E. Levina and P. J. Bickel.
+Maximum likelihood estimation of intrinsic dimension.
+In \emph{Advances in Neural Information Processing Systems 17},
+pages 777--784, 2004.
+\end{thebibliography}
+\end{document}
