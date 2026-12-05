@@ -1,15 +1,12 @@
 # GeoCost
 
 GeoCost predicts each query's HNSW distance computation count and recall from
-embeddings and candidate index parameters. It uses 13 geometric features and
-four context inputs. Cost prediction averages three MLPs; recall prediction
-uses LightGBM with retrieval depth as an additional input.
+embeddings and candidate index parameters. It combines 13 geometric features
+with four context inputs, using three MLPs for cost and LightGBM for recall.
 
-## Theoretical proofs
-
-The complete proofs for Section IV-D of **Geometry-Aware HNSW Search Cost
-Prediction** are available in the [supplementary PDF](supplementary/theoretical_proofs.pdf).
-[Source and build instructions](supplementary/README.md) are included.
+[Complete theoretical proofs](supplementary/theoretical_proofs.pdf) ·
+[Proof source and build instructions](supplementary/README.md) ·
+[Paper results](results/)
 
 ## Install and run
 
@@ -21,11 +18,10 @@ pip install -e .
 python run_pipeline.py --epochs 2 --trees 8
 ```
 
-This compact example checks the complete workflow on the included vectors.
-The two-epoch/eight-tree settings are for a quick code check. Omit those flags
-to use 80 epochs and 420 trees. Outputs are written to `artifacts/example/` and
-`artifacts/example/results/`. Existing outputs require `--overwrite` or new output paths.
-These example outputs are not the paper's experimental results.
+This runs the included example with reduced training. Omit `--epochs 2 --trees 8`
+for the paper's 80-epoch/420-tree settings. Outputs go to `artifacts/example/`;
+use `--overwrite` to replace an existing run. Example results are separate
+from the paper results linked above.
 
 ## Core code
 
@@ -42,14 +38,12 @@ These example outputs are not the paper's experimental results.
 - [Downstream selection](experiments/model_selection.py): configuration or
   embedding-model selection under a mean recall target.
 
-The final settings are in `configs/hnsw_grid.json` and
-`configs/ablation_plan.json`. Feature formulas and input names are in
-[FEATURE_DEFINITIONS.md](docs/FEATURE_DEFINITIONS.md).
+Settings: [HNSW grid](configs/hnsw_grid.json), [ablation plan](configs/ablation_plan.json),
+and [feature definitions](docs/FEATURE_DEFINITIONS.md).
 
 ## Run with exported vectors
 
-Follow [vectors/README.md](vectors/README.md) to prepare the embeddings and lock.
-Then run:
+Prepare embeddings and a manifest lock as described in [vectors/](vectors/README.md):
 
 ```bash
 python run_pipeline.py --vector-root /path/to/vectors \
@@ -57,18 +51,17 @@ python run_pipeline.py --vector-root /path/to/vectors \
   --output-root artifacts/run --results-root artifacts/run/results
 ```
 
-Use `--prepare-only` to stop after label and feature collection. Training requires
-multiple datasets and embedding models. Every test fold excludes both the test
-dataset and the test model from training, including preprocessing. Cost training
-uses only depth 10; its predictions are reused at other depths. Recall training
-gives each dataset/model/depth group equal total weight. Metrics are averaged
-over depths within each fold, then over folds.
+Use `--prepare-only` for label and feature collection. Training requires multiple
+datasets and models; each fold excludes both its test dataset and test model.
+Cost training uses depth 10 and reuses predictions at other depths. Recall training
+weights dataset/model/depth groups equally. Metrics are averaged over depths,
+then over folds.
 
 ## Predict without an HNSW index
 
-Extract a feature table with `pipeline/03_extract_query_features/compute_query_features.py`.
-Create a configuration CSV with columns
-`hnsw_M,hnsw_ef_construction,ef_search,num_docs,k`. Apply a saved model pair:
+Extract features with `pipeline/03_extract_query_features/compute_query_features.py`
+and prepare a configuration CSV with columns
+`hnsw_M,hnsw_ef_construction,ef_search,num_docs,k`:
 
 ```bash
 python predict.py --features query_features.parquet \
@@ -77,18 +70,15 @@ python predict.py --features query_features.parquet \
   --output predictions.csv
 ```
 
-The model directory contains `cost/` and `recall/`. Extraction needs embeddings;
-prediction reuses the features across all configurations.
+The model directory contains `cost/` and `recall/`. Features are reused across configurations.
 
 ## Accelerated features
 
-Pass `--mode accelerated` to the feature-extraction script. ScaNN's autopilot
-chooses the partition counts from corpus size and dimension. Alternatively,
-supply its saved metadata with `--partition-plan plan.json`.
-The CPU path uses FAISS clustering. On Linux, `--device cuda:0,cuda:1` uses
-CuPy and cuVS for partition preparation and scans across the specified GPUs.
-ScaNN and the CUDA packages are optional and must be installed in compatible
-environments. This portable runner omits cluster-specific scheduling.
+Pass `--mode accelerated` to feature extraction. Install ScaNN for automatic
+partition settings, or supply `--partition-plan plan.json` using the
+[documented fields](docs/FEATURE_DEFINITIONS.md#accelerated-extraction).
+CPU clustering uses FAISS. Linux GPU execution, such as `--device cuda:0,cuda:1`,
+requires CuPy and cuVS.
 
 For the native INT8 kernel, compile once and pass `--int8-library`:
 
@@ -98,9 +88,8 @@ c++ -O3 -fno-fast-math -std=c++17 -march=native -shared -fPIC \
   src/hnsw_cost/int8_scores.cpp -o artifacts/int8_scores.so
 ```
 
-The kernel uses AVX512 VNNI when available, with a scalar fallback.
+The kernel uses AVX512 VNNI when available, otherwise scalar arithmetic.
 The default NumPy backend uses the same quantization and integer arithmetic.
-Runtime depends on the backend and hardware.
 
 ## Checks
 
@@ -108,5 +97,4 @@ Runtime depends on the backend and hardware.
 python -m unittest discover -s tests -v
 ```
 
-Reported experimental tables are in [results/](results/). The adapted PGTuner
-baseline is in [baseline/](baseline/).
+The adapted PGTuner baseline is in [baseline/](baseline/).
